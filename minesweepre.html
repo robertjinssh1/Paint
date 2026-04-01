@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Paint</title>
+<style>
+body { text-align:center; font-family:Arial; }
+canvas { border:2px solid black; cursor:crosshair; }
+button, input { margin:5px; }
+</style>
+</head>
+<body>
+
+<h2>Paint</h2>
+
+<input type="color" id="color">
+<input type="number" id="size" min="1" max="50" value="5">
+
+<br>
+
+<button onclick="setMode('pencil')">Zīmulis</button>
+<button onclick="setMode('pen')">Pildspalva</button>
+<button onclick="setMode('brush')">Ota</button>
+<button onclick="setMode('eraser')">Dzēšgumija</button>
+<button onclick="setMode('rect')">Taisnstūris</button>
+<button onclick="setMode('circle')">Aplis</button>
+<button onclick="setMode('line')">Taisna līnija</button>
+
+<br>
+
+<button onclick="undo()">Atcelt</button>
+<button onclick="save()">Saglabāt</button>
+<button onclick="clearCanvas()">Iztīrīt</button>
+
+<br><br>
+
+<canvas id="canvas" width="1900" height="1080"></canvas>
+
+<script>
+// ===== Elementi =====
+const canvas = document.getElementById("canvas"); // Atrašanās vieta, lapa
+const ctx = canvas.getContext("2d"); // Instrumenti, ko lieto
+
+const colorPicker = document.getElementById("color"); // Kŗāsu izvēle
+const sizeInput = document.getElementById("size"); // Lielums otas
+
+// ===== Mainīgie =====
+let drawing = false; // is mouse pressed
+let mode = "pen"; // Izvēlētais instruments
+let startX, startY; // sākuma pozīcija
+
+let history = []; // Atcelt vēsturi
+let snapshot = null; // Izmantoti lai veidotu figūras rāmi
+
+
+// ===== Atcelšana =====
+function saveState(){
+    history.push(canvas.toDataURL()); // save image as data
+    if(history.length > 20) history.shift(); // limit size
+}
+
+
+// ===== Krāsu maiņa =====
+function hexToRgb(hex){
+    return [
+        parseInt(hex.substr(1,2),16),
+        parseInt(hex.substr(3,2),16),
+        parseInt(hex.substr(5,2),16)
+    ];
+}
+
+
+// ===== Iekrāsot visu =====
+function floodFill(x,y,fill){
+    let img = ctx.getImageData(0,0,canvas.width,canvas.height);
+    let data = img.data;
+
+    let stack = [[x,y]];
+    let start = (y*canvas.width+x)*4;
+    let target = data.slice(start,start+4);
+
+    function match(i){
+        return data[i]==target[0] &&
+               data[i+1]==target[1] &&
+               data[i+2]==target[2] &&
+               data[i+3]==target[3];
+    }
+
+    function set(i){
+        data[i]=fill[0];
+        data[i+1]=fill[1];
+        data[i+2]=fill[2];
+        data[i+3]=255;
+    }
+
+    while(stack.length){
+        let [cx,cy]=stack.pop();
+        let i=(cy*canvas.width+cx)*4;
+
+        if(cx<0||cy<0||cx>=canvas.width||cy>=canvas.height) continue;
+        if(!match(i)) continue;
+
+        set(i);
+
+        stack.push([cx+1,cy],[cx-1,cy],[cx,cy+1],[cx,cy-1]);
+    }
+
+    ctx.putImageData(img,0,0);
+}
+
+
+// ===== MOUSE DOWN =====
+canvas.onmousedown = function(e){
+    saveState();
+
+    startX = e.offsetX;
+    startY = e.offsetY;
+
+    if(mode==="fill"){
+        floodFill(startX,startY,hexToRgb(colorPicker.value));
+        return;
+    }
+
+    snapshot = ctx.getImageData(0,0,canvas.width,canvas.height);
+
+    drawing = true;
+    ctx.beginPath();
+    ctx.moveTo(startX,startY);
+};
+
+
+// ===== Peles kustība =====
+canvas.onmousemove = function(e){
+    if(!drawing) return;
+
+    let x = e.offsetX;
+    let y = e.offsetY;
+    let size = sizeInput.value;
+
+    ctx.putImageData(snapshot,0,0);
+
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+
+    // ===== Formas =====
+    if(mode==="rect"){
+        ctx.strokeStyle = colorPicker.value;
+        ctx.lineWidth = size;
+        ctx.strokeRect(startX,startY,x-startX,y-startY);
+        return;
+    }
+
+    if(mode==="circle"){
+        let r = Math.hypot(x-startX,y-startY);
+        ctx.beginPath();
+        ctx.arc(startX,startY,r,0,Math.PI*2);
+        ctx.strokeStyle = colorPicker.value;
+        ctx.lineWidth = size;
+        ctx.stroke();
+        return;
+    }
+
+    if(mode==="line"){
+        ctx.beginPath();
+        ctx.moveTo(startX,startY);
+        ctx.lineTo(x,y);
+        ctx.strokeStyle = colorPicker.value;
+        ctx.lineWidth = size;
+        ctx.stroke();
+        return;
+    }
+
+    // ===== Zīmēšanas rīki =====
+    if(mode==="pencil"){
+        ctx.strokeStyle = colorPicker.value;
+        ctx.lineWidth = 1;
+    }
+
+    if(mode==="pen"){
+        ctx.strokeStyle = colorPicker.value;
+        ctx.lineWidth = size;
+        ctx.lineCap = "round";
+    }
+
+    if(mode==="brush"){
+        ctx.strokeStyle = colorPicker.value;
+        ctx.lineWidth = size*2;
+        ctx.lineCap = "round";
+        ctx.globalAlpha = 0.8;
+    }
+
+    if(mode==="eraser"){
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.lineWidth = size*2;
+    }
+
+    ctx.lineTo(x,y);
+    ctx.stroke();
+
+    startX = x;
+    startY = y;
+};
+
+
+// ===== Zīmēšanas beigas =====
+canvas.onmouseup = () => drawing=false;
+canvas.onmouseleave = () => drawing=false;
+
+
+// ===== Režīmu maiņa =====
+function setMode(m){ mode=m; }
+
+
+// ===== Iztīrīšana =====
+function clearCanvas(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+}
+
+
+// ===== Atcelšana =====
+function undo(){
+    if(history.length===0) return;
+
+    let img=new Image();
+    img.src=history.pop();
+
+    img.onload=()=>{
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(img,0,0);
+    };
+}
+
+
+// ===== Saglabāšana =====
+
+function save(){
+    let link=document.createElement("a");
+    link.download="drawing.png";
+    link.href=canvas.toDataURL();
+    link.click();
+}
+</script>
+
+</body>
+</html>
